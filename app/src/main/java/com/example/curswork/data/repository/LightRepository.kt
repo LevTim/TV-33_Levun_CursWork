@@ -8,6 +8,7 @@ import com.example.curswork.data.local.entity.DeviceEntity
 import com.example.curswork.data.local.entity.PresetEntity
 import com.example.curswork.data.local.entity.RoomEntity
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import java.util.UUID
 
 class LightRepository(
@@ -60,6 +61,21 @@ class LightRepository(
             deviceDao.updateDevicePower(deviceId, true)
             deviceDao.updateDeviceBrightness(deviceId, preset.brightness)
             deviceDao.updateDeviceColor(deviceId, preset.colorRgb)
+        }
+    }
+
+    // Автоматичне керування освітленням при настанні заходу/сходу сонця
+    suspend fun applySunsetLightingToAllDevices(isOn: Boolean, brightness: Int = 80, colorRgb: Int = 0xFFFFD180.toInt()) {
+        val allDevices = deviceDao.getAllDevices().first()
+        allDevices.forEach { device ->
+            driver.setPower(device.id, isOn)
+            deviceDao.updateDevicePower(device.id, isOn)
+            if (isOn) {
+                driver.setBrightness(device.id, brightness)
+                driver.setColor(device.id, colorRgb)
+                deviceDao.updateDeviceBrightness(device.id, brightness)
+                deviceDao.updateDeviceColor(device.id, colorRgb)
+            }
         }
     }
 

@@ -11,20 +11,33 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.NightsStay
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -46,7 +59,11 @@ fun TimerScreen(
     onSelectTargetDevice: (String) -> Unit,
     onDurationChanged: (Int) -> Unit,
     onStartTimer: () -> Unit,
-    onCancelTimer: () -> Unit
+    onCancelTimer: () -> Unit,
+    onCityNameChanged: (String) -> Unit,
+    onRefreshSunSchedule: () -> Unit,
+    onToggleAutoSunset: (Boolean) -> Unit,
+    onTriggerSunsetDemo: () -> Unit
 ) {
     val totalSeconds = (uiState.timerDurationMinutes * 60).coerceAtLeast(1)
     val progress = (uiState.timerRemainingSeconds.toFloat() / totalSeconds.toFloat()).coerceIn(0f, 1f)
@@ -66,7 +83,7 @@ fun TimerScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
                     }
                 },
-                title = { Text("Таймер", fontWeight = FontWeight.Bold) }
+                title = { Text("Таймер та розклад", fontWeight = FontWeight.Bold) }
             )
         }
     ) { innerPadding ->
@@ -74,9 +91,10 @@ fun TimerScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 20.dp)
+                .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Вибір цільової лампи для таймера
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -98,12 +116,12 @@ fun TimerScreen(
                 }
             }
 
-            // Центральний циферблат зворотного відліку 15:00 (рис. 5)
+            // Центральний циферблат зворотного відліку 15:00
             Box(
-                modifier = Modifier.size(220.dp),
+                modifier = Modifier.size(190.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.size(220.dp)) {
+                Canvas(modifier = Modifier.size(190.dp)) {
                     val strokeWidth = 12.dp.toPx()
                     drawArc(
                         color = trackColor,
@@ -124,7 +142,7 @@ fun TimerScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = formattedTime,
-                        style = MaterialTheme.typography.displayMedium,
+                        style = MaterialTheme.typography.displaySmall,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
@@ -135,14 +153,14 @@ fun TimerScreen(
                 }
             }
 
-            // Слайдер вибору часу та швидкі інтервали (15, 30, 60 хв)
+            // Слайдер вибору часу та швидкі інтервали
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(bottom = 8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 4.dp)
                 ) {
                     listOf(1, 15, 30, 60).forEach { mins ->
                         FilterChip(
@@ -163,7 +181,7 @@ fun TimerScreen(
                 )
             }
 
-            // Кнопка «Запустити» / «Скасувати» (рис. 5)
+            // Кнопка «Запустити» / «Скасувати»
             Button(
                 onClick = {
                     if (uiState.isTimerRunning) onCancelTimer() else onStartTimer()
@@ -176,14 +194,126 @@ fun TimerScreen(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 16.dp)
-                    .height(52.dp),
+                    .height(48.dp),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Text(
                     text = if (uiState.isTimerRunning) "Скасувати" else "Запустити",
                     style = MaterialTheme.typography.titleMedium
                 )
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+            // Блок реального API сходу й заходу сонця (OpenWeatherMap)
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Автоматизація за заходом сонця",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = uiState.cityName,
+                            onValueChange = onCityNameChanged,
+                            label = { Text("Місто (англ.)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = onRefreshSunSchedule,
+                            enabled = !uiState.isLoadingSunSchedule
+                        ) {
+                            if (uiState.isLoadingSunSchedule) {
+                                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Default.Refresh, contentDescription = "Оновити дані сонця")
+                            }
+                        }
+                    }
+
+                    uiState.sunSchedule?.let { schedule ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.WbSunny,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Схід: ${schedule.sunriseTimeFormatted}", fontWeight = FontWeight.Medium)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.NightsStay,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Захід: ${schedule.sunsetTimeFormatted}", fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+
+                    uiState.sunScheduleError?.let { errorMsg ->
+                        Text(
+                            text = errorMsg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Вмикати світло після заходу",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = uiState.isAutoSunsetEnabled,
+                            onCheckedChange = onToggleAutoSunset
+                        )
+                    }
+
+                    uiState.sunsetAutomationStatus?.let { statusText ->
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onTriggerSunsetDemo,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Тест: імітувати настання заходу сонця")
+                    }
+                }
             }
         }
     }

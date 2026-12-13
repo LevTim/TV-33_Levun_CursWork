@@ -97,7 +97,11 @@ fun CursWorkApp(viewModel: LightControlViewModel) {
                     onSelectTargetDevice = viewModel::selectTimerTarget,
                     onDurationChanged = viewModel::setTimerDurationMinutes,
                     onStartTimer = viewModel::startTimer,
-                    onCancelTimer = viewModel::cancelTimer
+                    onCancelTimer = viewModel::cancelTimer,
+                    onCityNameChanged = viewModel::onCityNameChanged,
+                    onRefreshSunSchedule = viewModel::fetchSunSchedule,
+                    onToggleAutoSunset = viewModel::toggleAutoSunset,
+                    onTriggerSunsetDemo = viewModel::triggerSunsetDemo
                 )
             }
         }

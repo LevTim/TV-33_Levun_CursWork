@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.curswork.data.hal.SimulatedLightDriver
 import com.example.curswork.data.local.AppDatabase
+import com.example.curswork.data.remote.OpenWeatherSunService
 import com.example.curswork.data.repository.LightRepository
 import com.example.curswork.ui.CursWorkApp
 import com.example.curswork.ui.theme.CursWorkTheme
@@ -18,9 +19,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Ініціалізація Room DB, HAL-симулятора та репозиторію
         val database = AppDatabase.getDatabase(applicationContext)
         val simulatedDriver = SimulatedLightDriver(mockDelayMs = 300L)
+        val sunService = OpenWeatherSunService()
         val repository = LightRepository(
             driver = simulatedDriver,
             deviceDao = database.deviceDao(),
@@ -31,7 +32,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             CursWorkTheme {
                 val lightViewModel: LightControlViewModel = viewModel(
-                    factory = LightControlViewModelFactory(repository)
+                    factory = LightControlViewModelFactory(repository, sunService)
                 )
                 CursWorkApp(viewModel = lightViewModel)
             }

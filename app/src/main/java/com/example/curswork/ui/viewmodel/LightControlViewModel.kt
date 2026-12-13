@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.curswork.data.local.entity.DeviceEntity
 import com.example.curswork.data.local.entity.PresetEntity
 import com.example.curswork.data.local.entity.RoomEntity
+import com.example.curswork.data.remote.OpenWeatherSunService
+import com.example.curswork.data.remote.SunScheduleService
 import com.example.curswork.data.repository.LightRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -17,7 +19,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class LightControlViewModel(
-    private val repository: LightRepository
+    private val repository: LightRepository,
+    private val sunService: SunScheduleService = OpenWeatherSunService()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LightUiState())
@@ -56,6 +59,9 @@ class LightControlViewModel(
                 }
             }
         }
+
+        // Автоматичне завантаження часу сходу та заходу сонця при старті додатку
+        fetchSunSchedule()
     }
 
     fun selectDevice(deviceId: String) {
@@ -84,7 +90,6 @@ class LightControlViewModel(
 
     fun updateBrightness(deviceId: String, newLevel: Int) {
         val clamped = newLevel.coerceIn(0, 100)
-        // Оптимістичне оновлення UI для миттєвої реакції слайдера
         _uiState.update { state ->
             state.copy(
                 devices = state.devices.map {
@@ -127,42 +132,105 @@ class LightControlViewModel(
     }
 
     fun addRoom(name: String) {
-        viewModelScope.launch {
-            repository.addRoom(name)
-        }
+        viewModelScope.launch { repository.addRoom(name) }
     }
 
     fun deleteRoom(room: RoomEntity) {
-        viewModelScope.launch {
-            repository.deleteRoom(room)
-        }
+        viewModelScope.launch { repository.deleteRoom(room) }
     }
 
     fun addDevice(roomId: Int, name: String) {
-        viewModelScope.launch {
-            repository.addDevice(roomId, name)
-        }
+        viewModelScope.launch { repository.addDevice(roomId, name) }
     }
 
     fun deleteDevice(device: DeviceEntity) {
-        viewModelScope.launch {
-            repository.deleteDevice(device)
-        }
+        viewModelScope.launch { repository.deleteDevice(device) }
     }
 
     fun addPreset(title: String, brightness: Int, colorRgb: Int) {
-        viewModelScope.launch {
-            repository.addPreset(title, brightness, colorRgb)
-        }
+        viewModelScope.launch { repository.addPreset(title, brightness, colorRgb) }
     }
 
     fun deletePreset(preset: PresetEntity) {
+        viewModelScope.launch { repository.deletePreset(preset) }
+    }
+
+    // --- Автоматизація за сходом і заходом сонця (OpenWeatherMap API) ---
+
+    fun onCityNameChanged(city: String) {
+        _uiState.update { it.copy(cityName = city) }
+    }
+
+    fun fetchSunSchedule() {
+        val city = _uiState.value.cityName.ifBlank { "Kyiv" }
         viewModelScope.launch {
-            repository.deletePreset(preset)
+            _uiState.update { it.copy(isLoadingSunSchedule = true, sunScheduleError = null) }
+            val result = sunService.getSunSchedule(city)
+            result.fold(
+                onSuccess = { schedule ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingSunSchedule = false,
+                            sunSchedule = schedule,
+                            sunScheduleError = null
+                        )
+                    }
+                    if (_uiState.value.isAutoSunsetEnabled) {
+                        evaluateSunsetAutomation(schedule.isNightNow, schedule.sunsetTimeFormatted)
+                    }
+                },
+                onFailure = { error ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingSunSchedule = false,
+                            sunScheduleError = error.message
+                        )
+                    }
+                }
+            )
         }
     }
 
-    // --- Керування таймером (UC-5: плавне зниження яскравості та вимкнення) ---
+    fun toggleAutoSunset(enabled: Boolean) {
+        _uiState.update { it.copy(isAutoSunsetEnabled = enabled, sunsetAutomationStatus = null) }
+        val schedule = _uiState.value.sunSchedule
+        if (enabled && schedule != null) {
+            viewModelScope.launch {
+                evaluateSunsetAutomation(schedule.isNightNow, schedule.sunsetTimeFormatted)
+            }
+        }
+    }
+
+    fun triggerSunsetDemo() {
+        val sunsetTime = _uiState.value.sunSchedule?.sunsetTimeFormatted ?: "вечірній час"
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAutoSunsetEnabled = true) }
+            evaluateSunsetAutomation(isNightNow = true, sunsetTime = sunsetTime)
+        }
+    }
+
+    private suspend fun evaluateSunsetAutomation(isNightNow: Boolean, sunsetTime: String) {
+        if (isNightNow) {
+            repository.applySunsetLightingToAllDevices(
+                isOn = true,
+                brightness = 80,
+                colorRgb = 0xFFFFD180.toInt()
+            )
+            _uiState.update {
+                it.copy(
+                    sunsetAutomationStatus = "Активно (після заходу о $sunsetTime): увімкнено тепле світло 2700K (80%)"
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    sunsetAutomationStatus = "Режим очікування: освітлення увімкнеться автоматично о $sunsetTime"
+                )
+            }
+        }
+    }
+
+    // --- Керування таймером (UC-5) ---
 
     fun selectTimerTarget(deviceId: String) {
         _uiState.update { it.copy(timerTargetDeviceId = deviceId) }
@@ -196,7 +264,6 @@ class LightControlViewModel(
 
         timerJob = viewModelScope.launch {
             var remaining = initialSeconds
-            // Починаємо плавне згасання за останні 10 секунд
             val fadeWindow = minOf(10, initialSeconds)
 
             while (remaining > 0) {
@@ -210,7 +277,6 @@ class LightControlViewModel(
                 }
             }
 
-            // Повне вимкнення після завершення відліку
             repository.setDevicePower(target.id, false)
             _uiState.update {
                 it.copy(
@@ -233,12 +299,13 @@ class LightControlViewModel(
 }
 
 class LightControlViewModelFactory(
-    private val repository: LightRepository
+    private val repository: LightRepository,
+    private val sunService: SunScheduleService = OpenWeatherSunService()
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(LightControlViewModel::class.java)) {
-            return LightControlViewModel(repository) as T
+            return LightControlViewModel(repository, sunService) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }

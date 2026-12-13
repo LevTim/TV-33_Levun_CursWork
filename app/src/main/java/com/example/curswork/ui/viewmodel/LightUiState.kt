@@ -3,6 +3,7 @@ package com.example.curswork.ui.viewmodel
 import com.example.curswork.data.local.entity.DeviceEntity
 import com.example.curswork.data.local.entity.PresetEntity
 import com.example.curswork.data.local.entity.RoomEntity
+import com.example.curswork.data.remote.SunSchedule
 
 data class LightUiState(
     val rooms: List<RoomEntity> = emptyList(),
@@ -15,6 +16,13 @@ data class LightUiState(
     val timerRemainingSeconds: Int = 15 * 60,
     val isTimerRunning: Boolean = false,
     val timerTargetDeviceId: String? = null,
+    // Стан реального сервісу сходу/заходу сонця (OpenWeatherMap API)
+    val cityName: String = "Kyiv",
+    val sunSchedule: SunSchedule? = null,
+    val isAutoSunsetEnabled: Boolean = false,
+    val isLoadingSunSchedule: Boolean = false,
+    val sunScheduleError: String? = null,
+    val sunsetAutomationStatus: String? = null,
     // Індикатор синхронізації HAL
     val isSyncingHardware: Boolean = false
 ) {
