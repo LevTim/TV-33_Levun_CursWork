@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.curswork.data.hal.SimulatedLightDriver
 import com.example.curswork.data.local.AppDatabase
+import com.example.curswork.data.remote.FirebaseSyncService
 import com.example.curswork.data.remote.OpenWeatherSunService
 import com.example.curswork.data.repository.LightRepository
 import com.example.curswork.ui.CursWorkApp
@@ -22,11 +23,13 @@ class MainActivity : ComponentActivity() {
         val database = AppDatabase.getDatabase(applicationContext)
         val simulatedDriver = SimulatedLightDriver(mockDelayMs = 300L)
         val sunService = OpenWeatherSunService()
+        val firebaseSyncService = FirebaseSyncService()
         val repository = LightRepository(
             driver = simulatedDriver,
             deviceDao = database.deviceDao(),
             roomDao = database.roomDao(),
-            presetDao = database.presetDao()
+            presetDao = database.presetDao(),
+            cloudSyncService = firebaseSyncService
         )
 
         setContent {

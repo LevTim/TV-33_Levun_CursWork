@@ -7,6 +7,10 @@ import com.example.curswork.data.local.dao.RoomDao
 import com.example.curswork.data.local.entity.DeviceEntity
 import com.example.curswork.data.local.entity.PresetEntity
 import com.example.curswork.data.local.entity.RoomEntity
+import com.example.curswork.data.remote.CloudPresetDto
+import com.example.curswork.data.remote.CloudRoomDto
+import com.example.curswork.data.remote.CloudSyncResult
+import com.example.curswork.data.remote.CloudSyncService
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import java.util.UUID
@@ -15,7 +19,8 @@ class LightRepository(
     private val driver: SmartLightDriver,
     private val deviceDao: DeviceDao,
     private val roomDao: RoomDao,
-    private val presetDao: PresetDao
+    private val presetDao: PresetDao,
+    private val cloudSyncService: CloudSyncService? = null
 ) {
     fun getDevices(): Flow<List<DeviceEntity>> = deviceDao.getAllDevices()
 
@@ -64,8 +69,11 @@ class LightRepository(
         }
     }
 
-    // Автоматичне керування освітленням при настанні заходу/сходу сонця
-    suspend fun applySunsetLightingToAllDevices(isOn: Boolean, brightness: Int = 80, colorRgb: Int = 0xFFFFD180.toInt()) {
+    suspend fun applySunsetLightingToAllDevices(
+        isOn: Boolean,
+        brightness: Int = 80,
+        colorRgb: Int = 0xFFFFD180.toInt()
+    ) {
         val allDevices = deviceDao.getAllDevices().first()
         allDevices.forEach { device ->
             driver.setPower(device.id, isOn)
@@ -76,6 +84,68 @@ class LightRepository(
                 deviceDao.updateDeviceBrightness(device.id, brightness)
                 deviceDao.updateDeviceColor(device.id, colorRgb)
             }
+        }
+    }
+
+    // Двостороння синхронізація кімнат і пресетів між Room DB та Firebase Firestore
+    suspend fun syncRoomsAndPresetsWithCloud(homeId: String): Result<CloudSyncResult> {
+        val service = cloudSyncService
+            ?: return Result.failure(IllegalStateException("Хмарний сервіс синхронізації не підключено"))
+
+        return runCatching {
+            val uid = service.ensureAuthenticated().getOrThrow()
+
+            val localRooms = roomDao.getAllRooms().first()
+            val localPresets = presetDao.getAllPresets().first()
+
+            // 1. Завантажуємо (Pull) дані з Firestore, щоб додати кімнати/пресети з інших пристроїв
+            val remotePayload = service.pullRoomsAndPresets(homeId).getOrThrow()
+
+            val existingRoomNames = localRooms.map { it.name.trim().lowercase() }.toMutableSet()
+            var downloadedRooms = 0
+            remotePayload.rooms.forEach { remoteRoom ->
+                val key = remoteRoom.name.trim().lowercase()
+                if (key.isNotBlank() && existingRoomNames.add(key)) {
+                    roomDao.insertRoom(RoomEntity(name = remoteRoom.name.trim()))
+                    downloadedRooms++
+                }
+            }
+
+            val existingPresetTitles = localPresets.map { it.title.trim().lowercase() }.toMutableSet()
+            var downloadedPresets = 0
+            remotePayload.presets.forEach { remotePreset ->
+                val key = remotePreset.title.trim().lowercase()
+                if (key.isNotBlank() && existingPresetTitles.add(key)) {
+                    presetDao.insertPreset(
+                        PresetEntity(
+                            title = remotePreset.title.trim(),
+                            brightness = remotePreset.brightness.coerceIn(0, 100),
+                            colorRgb = remotePreset.colorRgb
+                        )
+                    )
+                    downloadedPresets++
+                }
+            }
+
+            // 2. Вивантажуємо (Push) об'єднаний локальний стан у Firestore
+            val mergedRooms = roomDao.getAllRooms().first().map { CloudRoomDto(name = it.name) }
+            val mergedPresets = presetDao.getAllPresets().first().map {
+                CloudPresetDto(
+                    title = it.title,
+                    brightness = it.brightness,
+                    colorRgb = it.colorRgb
+                )
+            }
+
+            service.pushRoomsAndPresets(homeId, mergedRooms, mergedPresets).getOrThrow()
+
+            CloudSyncResult(
+                uid = uid,
+                uploadedRooms = mergedRooms.size,
+                uploadedPresets = mergedPresets.size,
+                downloadedRooms = downloadedRooms,
+                downloadedPresets = downloadedPresets
+            )
         }
     }
 

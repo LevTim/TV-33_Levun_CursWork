@@ -16,13 +16,19 @@ data class LightUiState(
     val timerRemainingSeconds: Int = 15 * 60,
     val isTimerRunning: Boolean = false,
     val timerTargetDeviceId: String? = null,
-    // Стан реального сервісу сходу/заходу сонця (OpenWeatherMap API)
+    // Стан сервісу сходу/заходу сонця (OpenWeatherMap API)
     val cityName: String = "Kyiv",
     val sunSchedule: SunSchedule? = null,
     val isAutoSunsetEnabled: Boolean = false,
     val isLoadingSunSchedule: Boolean = false,
     val sunScheduleError: String? = null,
     val sunsetAutomationStatus: String? = null,
+    // Стан хмарної синхронізації Firebase (Cloud Firestore + Auth)
+    val cloudHomeId: String = "smart-home-01",
+    val cloudUserUid: String? = null,
+    val isCloudSyncing: Boolean = false,
+    val cloudSyncStatus: String? = null,
+    val cloudSyncError: String? = null,
     // Індикатор синхронізації HAL
     val isSyncingHardware: Boolean = false
 ) {

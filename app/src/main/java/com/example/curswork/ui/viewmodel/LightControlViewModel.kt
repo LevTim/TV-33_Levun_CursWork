@@ -230,6 +230,46 @@ class LightControlViewModel(
         }
     }
 
+    // --- Хмарна синхронізація кімнат і пресетів (Firebase Firestore + Auth) ---
+
+    fun onCloudHomeIdChanged(homeId: String) {
+        _uiState.update { it.copy(cloudHomeId = homeId) }
+    }
+
+    fun syncWithCloud() {
+        val homeId = _uiState.value.cloudHomeId.ifBlank { "smart-home-01" }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCloudSyncing = true,
+                    cloudSyncError = null
+                )
+            }
+            val result = repository.syncRoomsAndPresetsWithCloud(homeId)
+            result.fold(
+                onSuccess = { sync ->
+                    _uiState.update {
+                        it.copy(
+                            isCloudSyncing = false,
+                            cloudUserUid = sync.uid,
+                            cloudSyncError = null,
+                            cloudSyncStatus = "Синхронізовано ($homeId): у хмарі ${sync.uploadedRooms} кімн. та ${sync.uploadedPresets} прес. " +
+                                    "(додано з хмари: +${sync.downloadedRooms} кімн., +${sync.downloadedPresets} прес.)"
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _uiState.update {
+                        it.copy(
+                            isCloudSyncing = false,
+                            cloudSyncError = "Помилка Firebase: ${error.localizedMessage ?: "перевірте мережу та правила доступу"}"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
     // --- Керування таймером (UC-5) ---
 
     fun selectTimerTarget(deviceId: String) {
